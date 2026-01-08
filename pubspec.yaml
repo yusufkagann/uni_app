@@ -1,0 +1,42 @@
+name: uni_app
+description: "A new Flutter project."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0            # Siteye bağlanmak için
+  html: ^0.15.4           # Sitenin kodlarını parçalamak için
+  carousel_slider: ^5.0.0 # Kayan haber bandı için
+
+  # İkonlar
+  cupertino_icons: ^1.0.8
+  
+  # Link açmak için
+  url_launcher: ^6.3.2
+  
+  # PDF Görüntülemek için (GÜNCELLENDİ: Artık hata vermeyecek)
+  syncfusion_flutter_pdfviewer: ^28.1.37
+  
+  # Cihaz bilgisi (En son sürüm)
+  device_info_plus: ^10.1.0
+  webview_flutter: ^4.13.0
+  google_maps_flutter: ^2.14.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^2.0.0
+
+flutter:
+  uses-material-design: true
+  
+  # PDF Dosyalarının Yeri
+  assets:
+    - assets/pdfs/
+    - assets/images/
