@@ -13,6 +13,9 @@ dependencies:
   http: ^1.2.0            # Siteye bağlanmak için
   html: ^0.15.4           # Sitenin kodlarını parçalamak için
   carousel_slider: ^5.0.0 # Kayan haber bandı için
+  cached_network_image: ^3.3.0
+  shared_preferences: ^2.3.2  # Theme persistence
+  provider: ^6.1.2       # State management
 
   # İkonlar
   cupertino_icons: ^1.0.8

@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:http/http.dart' as http;
 import 'package:html/parser.dart' as parser;
+import 'package:cached_network_image/cached_network_image.dart';
 
-import '../widgets/quick_menu_button.dart';
+// --- SAYFA IMPORTLARI ---
 import 'department_selection_screen.dart';
 import 'website_view_screen.dart';
 import '../academic_calendar.dart';
 import '../pdf_viewer_screen.dart';
+// Not: quick_menu_button.dart artık kullanılmadığı için silebilirsin ama dursun zararı yok.
 
 class HomeContent extends StatefulWidget {
   const HomeContent({super.key});
@@ -19,55 +21,99 @@ class HomeContent extends StatefulWidget {
 class _HomeContentState extends State<HomeContent> {
   List<Map<String, String>> newsList = [];
   bool isLoading = true;
+  List<Map<String, String>> eventsList = [];
+  bool isEventsLoading = true;
+
+  final Map<String, String> _siteHeaders = {
+    "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  };
 
   @override
   void initState() {
     super.initState();
     _fetchNewsFromWebsite();
+    _fetchEventsFromWebsite();
   }
 
+  // --- HABER ÇEKME FONKSİYONU (AYNI KALDI) ---
   Future<void> _fetchNewsFromWebsite() async {
     try {
-      final response = await http.get(Uri.parse('https://www.ozal.edu.tr/tr/'));
+      final response = await http
+          .get(Uri.parse('https://www.ozal.edu.tr/tr/'), headers: _siteHeaders)
+          .timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
         var document = parser.parse(response.body);
-
-        // 🎯 GÜNCELLEME: Senin bulduğun 'swiper-slide' sınıfını kullanıyoruz
-        var slides = document.querySelectorAll('.swiper-slide');
+        var slides = document.querySelectorAll(
+          '.swiper-slide:not(.swiper-slide-duplicate)',
+        );
 
         List<Map<String, String>> fetchedNews = [];
+        Set<String> addedUrls = {};
 
         for (var slide in slides) {
-          var imgElement = slide.querySelector('img');
-          String? imageUrl = imgElement?.attributes['src'];
+          var linkElement = slide.querySelector('a');
+          String linkUrl = linkElement?.attributes['href'] ?? "";
 
-          // Başlık resmin 'alt' etiketinde veya slider içindeki caption'da olabilir
-          String? title =
-              imgElement?.attributes['alt'] ??
-              slide.querySelector('.caption')?.text.trim();
+          var imgElement = slide.querySelector('img');
+          String? imageUrl;
+
+          if (imgElement != null) {
+            String? srcSet = imgElement.attributes['srcset'];
+            if (srcSet != null && srcSet.isNotEmpty) {
+              List<String> sources = srcSet.split(",");
+              if (sources.isNotEmpty) {
+                String bestSource = sources.last.trim();
+                imageUrl = bestSource.split(" ").first;
+              }
+            }
+            if (imageUrl == null || imageUrl.isEmpty) {
+              imageUrl = imgElement.attributes['data-src'];
+            }
+            if (imageUrl == null || imageUrl.isEmpty) {
+              imageUrl = imgElement.attributes['src'];
+            }
+          }
+
+          if (linkUrl.isNotEmpty && addedUrls.contains(linkUrl)) continue;
 
           if (imageUrl != null && imageUrl.isNotEmpty) {
-            // URL eksikse site adresini başına ekle
+            imageUrl = imageUrl.trim().replaceAll(" ", "%20");
+
             if (!imageUrl.startsWith('http')) {
-              imageUrl = 'https://www.ozal.edu.tr$imageUrl';
+              if (imageUrl.startsWith('/')) {
+                imageUrl = 'https://www.ozal.edu.tr$imageUrl';
+              } else {
+                imageUrl = 'https://www.ozal.edu.tr/$imageUrl';
+              }
             }
 
-            // Başlık hala yoksa varsayılan metin koy
-            if (title == null || title.isEmpty) {
-              title = "Güncel Duyuru";
+            if (linkUrl.isNotEmpty &&
+                !linkUrl.startsWith('http') &&
+                linkUrl != "#") {
+              if (linkUrl.startsWith('/')) {
+                linkUrl = 'https://www.ozal.edu.tr$linkUrl';
+              } else {
+                linkUrl = 'https://www.ozal.edu.tr/$linkUrl';
+              }
             }
 
-            fetchedNews.add({"title": title, "image": imageUrl});
+            String optimizedUrl =
+                "https://wsrv.nl/?url=$imageUrl&w=800&q=75&output=webp";
+
+            fetchedNews.add({"image": optimizedUrl, "url": linkUrl});
+
+            addedUrls.add(linkUrl);
           }
         }
 
         if (fetchedNews.isEmpty) {
           _loadDummyData();
         } else {
+          if (!mounted) return;
           setState(() {
-            // İlk 5 güncel haberi alıyoruz
-            newsList = fetchedNews.take(5).toList();
+            newsList = fetchedNews.take(12).toList();
             isLoading = false;
           });
         }
@@ -75,29 +121,122 @@ class _HomeContentState extends State<HomeContent> {
         _loadDummyData();
       }
     } catch (e) {
-      debugPrint("Haber çekme hatası: $e");
+      debugPrint("Hata: $e");
       _loadDummyData();
     }
   }
 
   void _loadDummyData() {
+    if (!mounted) return;
     setState(() {
       newsList = [
         {
-          "title": "2024-2025 Akademik Yılı Açılışı",
           "image":
-              "https://images.unsplash.com/photo-1523050854058-8df90110c9f1?q=80&w=1000",
-        },
-        {
-          "title": "Yemekhane Bursu Hakkında",
-          "image":
-              "https://images.unsplash.com/photo-1555244162-803834f70033?q=80&w=1000",
+              "https://upload.wikimedia.org/wikipedia/tr/6/69/Malatya_Turgut_%C3%96zal_%C3%9Cniversitesi_logosu.png",
+          "url": "",
         },
       ];
       isLoading = false;
     });
   }
 
+  // --- ETKİNLİK ÇEKME FONKSİYONU ---
+  Future<void> _fetchEventsFromWebsite() async {
+    try {
+      final response = await http
+          .get(Uri.parse('https://www.ozal.edu.tr/tr/'), headers: _siteHeaders)
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        var document = parser.parse(response.body);
+        var activitySlider = document.querySelector('#activity_slider');
+
+        if (activitySlider != null) {
+          var slides = activitySlider.querySelectorAll(
+            '.swiper-slide:not(.swiper-slide-duplicate)',
+          );
+
+          List<Map<String, String>> fetchedEvents = [];
+          Set<String> addedUrls = {};
+
+          for (var slide in slides) {
+            var linkElement = slide.querySelector('a');
+            String linkUrl = linkElement?.attributes['href'] ?? "";
+
+            var imgElement = slide.querySelector('img');
+            String? imageUrl = imgElement?.attributes['src'];
+
+            // Tarih bilgisini al
+            var dateDiv = slide.querySelector('div[style*="background-color"]');
+            String dateText = "";
+            if (dateDiv != null) {
+              var pElement = dateDiv.querySelector('p');
+              dateText = pElement?.text.trim() ?? "";
+            }
+
+            if (linkUrl.isNotEmpty && addedUrls.contains(linkUrl)) continue;
+
+            if (imageUrl != null && imageUrl.isNotEmpty) {
+              imageUrl = imageUrl.trim().replaceAll(" ", "%20");
+
+              if (!imageUrl.startsWith('http')) {
+                if (imageUrl.startsWith('/')) {
+                  imageUrl = 'https://www.ozal.edu.tr$imageUrl';
+                } else {
+                  imageUrl = 'https://www.ozal.edu.tr/$imageUrl';
+                }
+              }
+
+              if (linkUrl.isNotEmpty &&
+                  !linkUrl.startsWith('http') &&
+                  linkUrl != "#") {
+                if (linkUrl.startsWith('/')) {
+                  linkUrl = 'https://www.ozal.edu.tr$linkUrl';
+                } else {
+                  linkUrl = 'https://www.ozal.edu.tr/$linkUrl';
+                }
+              }
+
+              String optimizedUrl =
+                  "https://wsrv.nl/?url=$imageUrl&w=600&q=75&output=webp";
+
+              fetchedEvents.add({
+                "image": optimizedUrl,
+                "url": linkUrl,
+                "date": dateText,
+              });
+
+              addedUrls.add(linkUrl);
+            }
+          }
+
+          if (!mounted) return;
+          setState(() {
+            eventsList = fetchedEvents;
+            isEventsLoading = false;
+          });
+        } else {
+          if (!mounted) return;
+          setState(() {
+            isEventsLoading = false;
+          });
+        }
+      } else {
+        if (!mounted) return;
+        setState(() {
+          isEventsLoading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Etkinlik çekme hatası: $e");
+      if (!mounted) return;
+      setState(() {
+        isEventsLoading = false;
+      });
+    }
+  }
+
+  // --- SAYFA YÖNLENDİRMELERİ ---
   void _openPdfAsset(BuildContext context, String title, String assetPath) {
     Navigator.push(
       context,
@@ -109,6 +248,7 @@ class _HomeContentState extends State<HomeContent> {
   }
 
   void _openUrlInApp(BuildContext context, String title, String url) {
+    if (url.isEmpty || url == "#") return;
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -117,13 +257,56 @@ class _HomeContentState extends State<HomeContent> {
     );
   }
 
+  void _showImageDialog(BuildContext context, String imageUrl) {
+    showDialog(
+      context: context,
+      builder: (context) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: EdgeInsets.zero,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              SizedBox(
+                width: double.infinity,
+                height: double.infinity,
+                child: InteractiveViewer(
+                  panEnabled: true,
+                  minScale: 0.5,
+                  maxScale: 4.0,
+                  child: CachedNetworkImage(
+                    imageUrl: imageUrl,
+                    fit: BoxFit.contain,
+                    placeholder: (context, url) => const Center(
+                      child: CircularProgressIndicator(color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 40,
+                right: 20,
+                child: CircleAvatar(
+                  backgroundColor: Colors.black.withOpacity(0.7),
+                  child: IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header
+          // HEADER
           ClipPath(
             clipper: _HeaderClipper(),
             child: Container(
@@ -177,16 +360,27 @@ class _HomeContentState extends State<HomeContent> {
             ),
           ),
 
-          // İçerik
+          // İÇERİK
           Expanded(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const SizedBox(height: 15),
                   _buildNewsSlider(context),
-                  const SizedBox(height: 10),
-                  _buildGridMenu(context),
+
+                  const SizedBox(height: 35),
+
+                  // 🔥 YENİ YATAY HIZLI MENÜ 🔥
+                  _buildHorizontalMenu(context),
+
+                  const SizedBox(height: 35),
+
+                  // ETKİNLİKLER BÖLÜMÜ
+                  _buildEventsSlider(context),
+
+                  const SizedBox(height: 20),
                 ],
               ),
             ),
@@ -196,10 +390,11 @@ class _HomeContentState extends State<HomeContent> {
     );
   }
 
+  // SLIDER WIDGET
   Widget _buildNewsSlider(BuildContext context) {
     if (isLoading) {
       return const SizedBox(
-        height: 180,
+        height: 220,
         child: Center(
           child: CircularProgressIndicator(color: Color(0xFF262f59)),
         ),
@@ -210,7 +405,7 @@ class _HomeContentState extends State<HomeContent> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 24.0, vertical: 5),
+          padding: EdgeInsets.symmetric(horizontal: 24.0, vertical: 10),
           child: Text(
             "Duyurular & Haberler",
             style: TextStyle(
@@ -222,10 +417,11 @@ class _HomeContentState extends State<HomeContent> {
         ),
         CarouselSlider(
           options: CarouselOptions(
-            height: 180.0,
+            height: 220.0,
             autoPlay: true,
             enlargeCenterPage: true,
             viewportFraction: 0.9,
+            autoPlayInterval: const Duration(seconds: 5),
           ),
           items: newsList.map((news) {
             return Builder(
@@ -235,43 +431,68 @@ class _HomeContentState extends State<HomeContent> {
                   margin: const EdgeInsets.symmetric(horizontal: 5.0),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(15),
-                    image: DecorationImage(
-                      image: NetworkImage(news['image']!),
-                      fit: BoxFit.cover,
-                      onError: (exception, stackTrace) {},
-                    ),
+                    color: Colors.grey[200],
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.2),
-                        blurRadius: 5,
-                        offset: const Offset(0, 5),
+                        color: Colors.black.withOpacity(0.15),
+                        blurRadius: 8,
+                        offset: const Offset(0, 4),
                       ),
                     ],
                   ),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(15),
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [
-                          Colors.black.withOpacity(0.8),
-                          Colors.transparent,
-                        ],
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: GestureDetector(
+                          onTap: () => _openUrlInApp(
+                            context,
+                            "Haber Detayı",
+                            news['url']!,
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(15),
+                            child: CachedNetworkImage(
+                              imageUrl: news['image']!,
+                              httpHeaders: _siteHeaders,
+                              fit: BoxFit.fill,
+                              placeholder: (context, url) => const Center(
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              errorWidget: (context, url, error) =>
+                                  const Center(
+                                    child: Icon(
+                                      Icons.broken_image,
+                                      color: Colors.grey,
+                                    ),
+                                  ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                    padding: const EdgeInsets.all(15),
-                    alignment: Alignment.bottomLeft,
-                    child: Text(
-                      news['title']!,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+                      Positioned(
+                        bottom: 8,
+                        right: 8,
+                        child: Material(
+                          color: Colors.black.withOpacity(0.6),
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: () =>
+                                _showImageDialog(context, news['image']!),
+                            child: const Padding(
+                              padding: EdgeInsets.all(8.0),
+                              child: Icon(
+                                Icons.zoom_in,
+                                color: Colors.white,
+                                size: 24,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    ],
                   ),
                 );
               },
@@ -282,66 +503,248 @@ class _HomeContentState extends State<HomeContent> {
     );
   }
 
-  Widget _buildGridMenu(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18.0),
-      child: GridView(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 10, bottom: 20),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          crossAxisSpacing: 18,
-          mainAxisSpacing: 18,
-          childAspectRatio: 1.1,
+  // 🔥 YENİ YATAY MENÜ WIDGET'I 🔥
+  Widget _buildHorizontalMenu(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24.0, vertical: 5),
+          child: Text(
+            "Hızlı Menü",
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF262f59),
+            ),
+          ),
         ),
+        SizedBox(
+          height: 110, // Menünün yüksekliği
+          child: ListView(
+            physics: const BouncingScrollPhysics(),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              _buildCompactMenuItem(
+                context,
+                label: 'Akademik\nTakvim',
+                icon: Icons.calendar_month_outlined,
+                color: const Color(0xFF2596be),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const AcademicCalendarScreen(),
+                  ),
+                ),
+              ),
+              _buildCompactMenuItem(
+                context,
+                label: 'Yemek\nListesi',
+                icon: Icons.restaurant_menu,
+                color: const Color(0xFF2596be),
+                onTap: () => _openPdfAsset(
+                  context,
+                  'Yemek Listesi',
+                  'assets/pdfs/2026-ocak_ayi_yemek_listesi.pdf',
+                ),
+              ),
+              _buildCompactMenuItem(
+                context,
+                label: 'Ders\nProgramı',
+                icon: Icons.schedule,
+                color: const Color(0xFF2596be),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const DepartmentSelectionScreen(),
+                  ),
+                ),
+              ),
+              _buildCompactMenuItem(
+                context,
+                label: 'Ring/Ulaşım',
+                icon: Icons.directions_bus_filled_outlined,
+                color: const Color(0xFF2596be),
+                onTap: () {}, // Boş aksiyon
+              ),
+              _buildCompactMenuItem(
+                context,
+                label: 'Notlar/OBS',
+                icon: Icons.school_outlined,
+                color: const Color(0xFF2596be),
+                onTap: () => _openUrlInApp(
+                  context,
+                  'Notlar/OBS',
+                  'https://obs.ozal.edu.tr/',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ETKİNLİKLER SLIDER WIDGET
+  Widget _buildEventsSlider(BuildContext context) {
+    if (isEventsLoading) {
+      return const SizedBox(
+        height: 247,
+        child: Center(
+          child: CircularProgressIndicator(color: Color(0xFF262f59)),
+        ),
+      );
+    }
+
+    if (eventsList.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24.0, vertical: 10),
+          child: Text(
+            "Etkinlikler",
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF262f59),
+            ),
+          ),
+        ),
+        SizedBox(
+          height: 247,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: eventsList.length,
+            itemBuilder: (context, index) {
+              final event = eventsList[index];
+              return Container(
+                width: 180,
+                margin: const EdgeInsets.only(right: 16),
+                child: GestureDetector(
+                  onTap: () =>
+                      _openUrlInApp(context, "Etkinlik Detayı", event['url']!),
+                  child: Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(15),
+                        child: CachedNetworkImage(
+                          imageUrl: event['image']!,
+                          httpHeaders: _siteHeaders,
+                          width: 180,
+                          height: 247,
+                          fit: BoxFit.fitHeight,
+                          placeholder: (context, url) => Container(
+                            width: 180,
+                            height: 247,
+                            color: Colors.grey[200],
+                            child: const Center(
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                          errorWidget: (context, url, error) => Container(
+                            width: 180,
+                            height: 247,
+                            color: Colors.grey[200],
+                            child: const Center(
+                              child: Icon(
+                                Icons.broken_image,
+                                color: Colors.grey,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 0,
+                        left: 0,
+                        right: 0,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF12A7CD), // rgb(18,167,205)
+                            borderRadius: const BorderRadius.only(
+                              bottomLeft: Radius.circular(15),
+                              bottomRight: Radius.circular(15),
+                            ),
+                          ),
+                          child: Text(
+                            event['date'] ?? "",
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  // KÜÇÜK YUVARLAK MENÜ ELEMANI
+  Widget _buildCompactMenuItem(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required Color color,
+    Color iconColor = Colors.black87,
+    required VoidCallback onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12.0),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          QuickMenuButton(
-            label: 'Akademik Takvim',
-            iconData: Icons.calendar_month_outlined,
-            color: const Color(0xFFffe082),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const AcademicCalendarScreen(),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(32),
+              child: Container(
+                width: 65,
+                height: 65,
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.2), // Hafif saydam arka plan
+                  borderRadius: BorderRadius.circular(32),
+                  border: Border.all(color: color.withOpacity(0.5), width: 1.5),
+                ),
+                child: Icon(icon, color: iconColor, size: 30),
               ),
             ),
           ),
-          QuickMenuButton(
-            label: 'Yemek Listesi',
-            iconData: Icons.restaurant_menu,
-            color: const Color(0xFF81d4fa),
-            onTap: () => _openPdfAsset(
-              context,
-              'Yemek Listesi',
-              'assets/pdfs/2025_aralik-ayi_yemek_listesi.pdf',
-            ),
-          ),
-          QuickMenuButton(
-            label: 'Ders Programı',
-            iconData: Icons.schedule,
-            color: Colors.orangeAccent,
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const DepartmentSelectionScreen(),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 32,
+            child: Center(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black87,
+                ),
               ),
-            ),
-          ),
-          QuickMenuButton(
-            label: 'Ring/Ulaşım',
-            iconData: Icons.directions_bus_filled_outlined,
-            color: Colors.green,
-            onTap: () {},
-          ),
-          QuickMenuButton(
-            label: 'Notlar/OBS',
-            iconData: Icons.school_outlined,
-            color: const Color(0xFF262f59),
-            onTap: () => _openUrlInApp(
-              context,
-              'Notlar/OBS',
-              'https://obs.ozal.edu.tr/oibs/',
             ),
           ),
         ],

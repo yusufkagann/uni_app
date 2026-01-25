@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'obs_login_screen.dart';
 import 'guest_home_screen.dart';
+import 'dart:io';
+import 'theme/theme_provider.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   runApp(const UniApp());
+  HttpOverrides.global = MyHttpOverrides();
 }
 
 class UniApp extends StatelessWidget {
@@ -11,16 +15,22 @@ class UniApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Üniversite App',
-      theme: ThemeData(
-        // Ana renk olarak koyu laciverti belirledik
-        primaryColor: const Color(0xFF262f59),
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF262f59)),
-        useMaterial3: true,
+    return ChangeNotifierProvider(
+      create: (context) => ThemeProvider(),
+      child: Consumer<ThemeProvider>(
+        builder: (context, themeProvider, child) {
+          return MaterialApp(
+            debugShowCheckedModeBanner: false,
+            title: 'Üniversite App',
+            theme: themeProvider.lightTheme,
+            darkTheme: themeProvider.darkTheme,
+            themeMode: themeProvider.isDarkMode
+                ? ThemeMode.dark
+                : ThemeMode.light,
+            home: const GirisEkrani(),
+          );
+        },
       ),
-      home: const GirisEkrani(),
     );
   }
 }
@@ -185,5 +195,15 @@ class GirisEkrani extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+// BU SINIFI MAIN.DART DOSYASININ EN ALTINA YAPIŞTIR
+class MyHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    return super.createHttpClient(context)
+      ..badCertificateCallback =
+          (X509Certificate cert, String host, int port) => true;
   }
 }

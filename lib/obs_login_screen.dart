@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 import 'home_screen.dart';
 
 class ObsLoginScreen extends StatefulWidget {
@@ -10,8 +9,10 @@ class ObsLoginScreen extends StatefulWidget {
 }
 
 class _ObsLoginScreenState extends State<ObsLoginScreen> {
-  late final WebViewController _controller;
-  bool _isLoading = true;
+  // WebView controller'ı şimdilik kapattık (bypass için)
+  // late final WebViewController _controller;
+
+  // bool _isLoading = true; // Buna da gerek kalmadı
 
   // 1. BAŞLANGIÇ LİNKİ
   final String loginUrl = "https://obs.ozal.edu.tr/";
@@ -23,6 +24,14 @@ class _ObsLoginScreenState extends State<ObsLoginScreen> {
   void initState() {
     super.initState();
 
+    // --- GELİŞTİRME MODU: DİREKT GEÇİŞ ---
+    // WebView yüklemek yerine doğrudan _goToHome fonksiyonunu çağırıyoruz.
+    // context'in hazır olması için ufak bir gecikme ekledim.
+    Future.delayed(const Duration(milliseconds: 100), () {
+      _goToHome();
+    });
+
+    /* --- ORİJİNAL KOD (CANLIYA ALIRKEN BURAYI AÇARSIN) ---
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
@@ -47,13 +56,7 @@ class _ObsLoginScreenState extends State<ObsLoginScreen> {
         ),
       )
       ..loadRequest(Uri.parse(loginUrl));
-  }
-
-  // URL KONTROL MEKANİZMASI
-  void _checkLoginSuccess(String url) {
-    if (url.contains(successIndicator)) {
-      _goToHome();
-    }
+    */
   }
 
   // Ana Sayfaya Geçiş
@@ -65,11 +68,12 @@ class _ObsLoginScreenState extends State<ObsLoginScreen> {
       MaterialPageRoute(builder: (context) => const HomeScreen()),
     );
 
+    // Geliştirme aşamasında olduğumuzu belirten farklı bir mesaj gösterelim
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text("Giriş Başarılı! Hoş Geldiniz."),
-        backgroundColor: Colors.green,
-        duration: Duration(seconds: 2),
+        content: Text("Geliştirici Modu: Otomatik Giriş Yapıldı."),
+        backgroundColor: Colors.blueGrey,
+        duration: Duration(seconds: 1),
       ),
     );
   }
@@ -78,23 +82,21 @@ class _ObsLoginScreenState extends State<ObsLoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text("OBS Girişi"),
-        foregroundColor: Colors.white, // Yazı ve ikon beyaz
-        // --- BURASI DEĞİŞTİ: TEK VE MAT RENK ---
+        title: const Text("Giriş Yapılıyor..."), // Başlığı değiştirdim
+        foregroundColor: Colors.white,
         backgroundColor: const Color(0xFF141c2e),
-        elevation: 0, // Düz görünüm için gölgeyi kaldırdık (isteğe bağlı)
+        elevation: 0,
       ),
-
-      body: Stack(
-        children: [
-          WebViewWidget(controller: _controller),
-          if (_isLoading)
-            const Center(
-              // Yüklenme çubuğunu da o renge uyumlu (veya zıt) yapabiliriz.
-              // Şimdilik dikkat çeksin diye açık mavi bıraktım.
-              child: CircularProgressIndicator(color: Color(0xFF2596be)),
-            ),
-        ],
+      body: const Center(
+        // WebView yerine sadece dönen bir çember ve yazı koydum
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircularProgressIndicator(color: Color(0xFF2596be)),
+            SizedBox(height: 20),
+            Text("OBS atlanıyor, lütfen bekleyin..."),
+          ],
+        ),
       ),
     );
   }

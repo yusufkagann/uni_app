@@ -1,7 +1,7 @@
 // lib/screens/department_selection_screen.dart
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../data/app_data.dart'; // Verileri buradan çekiyoruz!
+import '../pdf_viewer_screen.dart';
 
 class DepartmentSelectionScreen extends StatefulWidget {
   const DepartmentSelectionScreen({super.key});
@@ -33,15 +33,16 @@ class _DepartmentSelectionScreenState extends State<DepartmentSelectionScreen> {
     });
   }
 
-  Future<void> _openScheduleInBrowser(String url) async {
-    final Uri uri = Uri.parse(url);
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('PDF açılamadı: $url')));
-      }
-    }
+  void _openScheduleInApp(String url, String departmentName) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => PdfViewerScreen(
+          title: '$departmentName Ders Programı',
+          assetPath: url,
+        ),
+      ),
+    );
   }
 
   @override
@@ -118,7 +119,8 @@ class _DepartmentSelectionScreenState extends State<DepartmentSelectionScreen> {
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     trailing: const Icon(Icons.open_in_new, color: Colors.grey),
-                    onTap: () => _openScheduleInBrowser(dept['url']!),
+                    onTap: () =>
+                        _openScheduleInApp(dept['url']!, dept['name']!),
                   ),
                 );
               },

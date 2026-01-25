@@ -78,5 +78,4 @@ final List<Map<String, String>> departments = [
     'name': 'Yönetim Bilişim Sistemleri',
     'url': 'https://ozal.edu.tr/ornek_program.pdf',
   },
-  // ... Listeyi istediğin kadar uzatabilirsin, ana kodun kirlenmez.
 ];
